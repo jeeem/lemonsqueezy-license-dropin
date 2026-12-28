@@ -1,0 +1,56 @@
+{
+  "name": "lemonsqueezy-license-dropin",
+  "version": "0.1.0",
+  "description": "Export Lemon Squeezy license keys and import them into a drop-in License API before the March 31, 2027 shutdown",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "lemonsqueezy-license-dropin": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "lemon-squeezy",
+    "lemonsqueezy",
+    "lemon squeezy",
+    "license",
+    "license-key",
+    "license-keys",
+    "license-api",
+    "drop-in",
+    "dropin",
+    "migration",
+    "activate",
+    "validate",
+    "deactivate",
+    "cli"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jeeem/lemonsqueezy-license-dropin.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://license-dropin.apps.grok.bot",
+  "bugs": {
+    "url": "https://github.com/jeeem/lemonsqueezy-license-dropin/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}

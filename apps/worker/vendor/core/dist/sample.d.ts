@@ -1,0 +1,3 @@
+import type { NormalizedLicenseKey } from "./types.js";
+export declare const SAMPLE_KEYS: NormalizedLicenseKey[];
+export declare const SAMPLE_CSV = "key,status,activation_limit,expires_at,customer_email,customer_name,product_name,variant_name,instance_id,instance_name,instance_created_at\n38b1460a-5104-4067-a91d-77b872934d51,inactive,3,,ada@example.com,Ada Lovelace,Studio Plugin,Personal,,,\n80e15db5-c796-436b-850c-8f9c98a48abe,active,1,,grace@example.com,Grace Hopper,Studio Plugin,Team,f70a79fa-6054-433e-9c1b-6075344292e4,office-mac,2024-06-02T10:00:00.000000Z\n0f3c2a91-7d44-4b1e-9c8a-2b6d5e1f0a77,expired,5,2023-01-01T00:00:00.000000Z,alan@example.com,Alan Turing,Studio Plugin,Annual,,,\n";

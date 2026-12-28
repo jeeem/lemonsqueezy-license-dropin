@@ -1,0 +1,20 @@
+{
+  "name": "lemonsqueezy-license-dropin-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Drop-in replacement for the Lemon Squeezy License API",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build -w @lemonsqueezy-license-dropin/core && node apps/worker/scripts/vendor-core.mjs && npm run build -w lemonsqueezy-license-dropin && npm run build -w license-dropin",
+    "typecheck": "npm run build -w @lemonsqueezy-license-dropin/core && node apps/worker/scripts/vendor-core.mjs && npm run typecheck -w @lemonsqueezy-license-dropin/core && npm run typecheck -w lemonsqueezy-license-dropin && npm run typecheck -w license-dropin",
+    "test": "npm run build -w @lemonsqueezy-license-dropin/core && node apps/worker/scripts/vendor-core.mjs && npm run test -w @lemonsqueezy-license-dropin/core && npm run test -w lemonsqueezy-license-dropin && npm run test -w license-dropin",
+    "dev": "npm run build -w @lemonsqueezy-license-dropin/core && node apps/worker/scripts/vendor-core.mjs && npm run dev -w license-dropin"
+  }
+}
