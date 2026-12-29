@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { SqlDatabase, SqlStatement } from "./sql.js";
+import type { SqlBatchStatement, SqlDatabase, SqlStatement } from "./sql.js";
 
 export function openSqliteStore(path: string): { db: SqlDatabase; close: () => void } {
   mkdirSync(dirname(path), { recursive: true });
@@ -13,7 +13,10 @@ export function openSqliteStore(path: string): { db: SqlDatabase; close: () => v
       admin_token_hash TEXT NOT NULL,
       plan TEXT NOT NULL DEFAULT 'free',
       key_limit INTEGER NOT NULL DEFAULT 25,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      buyer_email TEXT,
+      checkout_session_id TEXT,
+      recovery_code_hash TEXT
     );
     CREATE TABLE IF NOT EXISTS license_keys (
       id INTEGER NOT NULL,
@@ -46,6 +49,14 @@ export function openSqliteStore(path: string): { db: SqlDatabase; close: () => v
       deactivated_at TEXT,
       PRIMARY KEY (tenant_id, id)
     );
+    CREATE TABLE IF NOT EXISTS pending_imports (
+      tenant_id TEXT PRIMARY KEY,
+      payload TEXT NOT NULL,
+      key_count INTEGER NOT NULL,
+      byte_size INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
   `);
 
   const db: SqlDatabase = {
@@ -70,6 +81,18 @@ export function openSqliteStore(path: string): { db: SqlDatabase; close: () => v
         },
       };
       return api;
+    },
+    async batch(statements: SqlBatchStatement[]) {
+      sqlite.exec("BEGIN");
+      try {
+        for (const item of statements) {
+          sqlite.prepare(item.sql).run(...((item.params ?? []) as never[]));
+        }
+        sqlite.exec("COMMIT");
+      } catch (error) {
+        sqlite.exec("ROLLBACK");
+        throw error;
+      }
     },
   };
 

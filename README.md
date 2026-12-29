@@ -104,10 +104,11 @@ Hosted app: https://license-dropin.apps.grok.bot
 
 1. Open the hosted app.
 2. Click Activate, Validate, or Deactivate in the sandbox to see the live JSON.
-3. Paste or upload a Lemon Squeezy CSV or JSON export, or click Load Sample Keys.
+3. Export keys with `npx lemonsqueezy-license-dropin export`, then paste or upload that backup, or click Load Sample Keys. Lemon Squeezy order CSVs do not include license keys.
 4. Create the hosted endpoint. You get a live validate URL for up to 25 keys.
 5. Click Test `/v1/licenses/validate`.
-6. If you need more than 25 keys, use the $19 Pro button. The page creates or reuses a tenant first, then opens checkout with `?client_reference_id=<tenantId>` on the default Stripe Payment Link `https://buy.stripe.com/00w5kFgmA67nbut0mm1gs00`, or on `CHECKOUT_URL` when that env var is set. After payment, pending keys import into that tenant.
+6. Save the tenant ID, admin token, and recovery file before checkout. If you need more than 25 keys, use the $19 Pro button. The page creates or reuses a tenant first, then opens checkout with `?client_reference_id=<tenantId>` on the default Stripe Payment Link `https://buy.stripe.com/00w5kFgmA67nbut0mm1gs00`, or on `CHECKOUT_URL` when that env var is set. After payment, pending keys import into that tenant.
+7. Use Manage licenses on the hosted page to search keys, add a key, disable or re-enable a key, reset devices, download an export, or delete the tenant.
 
 Create a tenant over HTTP:
 
@@ -165,6 +166,18 @@ SELF_HOST=1 DATABASE_URL=postgres://USER:PASSWORD@HOST:5432/DB PORT=8787 npm sta
 
 The server uses Postgres when `DATABASE_URL` is set, and PGlite otherwise. `DATABASE_URL` is needed for persistence. Without it, a production Node process keeps data only in memory. Root `/v1/licenses/*` routes default to the seeded `demo` tenant. `SELF_HOST=1` makes this Node server ignore the hosted Free and Pro key limits. The hosted app at https://license-dropin.apps.grok.bot leaves `SELF_HOST` unset and keeps those limits.
 
+## Migration guide
+
+The searchable guide lives in [`docs/`](docs/) and is meant for GitHub Pages:
+
+- [Lemon Squeezy license key migration before March 31, 2027](docs/index.html)
+
+It covers export, import, the URL swap, caching a valid license during outages, un-updated app versions that still call Lemon Squeezy, and self-hosting. Examples for Electron, Tauri, and WordPress are in [`examples/`](examples/).
+
+## Data and support
+
+The hosted app stores tenant IDs, hashed admin tokens, hashed recovery codes, license keys, activations, pending imports, and the Stripe email and checkout session ID from a paid upgrade. Buyer email and checkout session ID are not shown publicly. Download an export from the admin panel, or delete the tenant there after confirmation. This service has no uptime guarantee. Payment questions can use the receipt email from Stripe.
+
 ## Local development
 
 ```bash
@@ -191,6 +204,11 @@ Migration (no user accounts):
 - `POST /api/tenants`
 - `POST /api/tenants/:tenantId/import` with `Authorization: Bearer <adminToken>`
 - `GET /api/tenants/:tenantId/status`
+- `GET /api/tenants/:tenantId/keys` with the admin token
+- `POST /api/tenants/:tenantId/keys` with the admin token
+- `GET /api/tenants/:tenantId/export` with the admin token
+- `DELETE /api/tenants/:tenantId` with the admin token
+- `POST /api/tenants/:tenantId/recover` with a recovery code
 - `GET /health`
 
 ## Contributing

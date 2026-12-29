@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
-import type { SqlDatabase, SqlStatement } from "./sql.js";
+import type { SqlBatchStatement, SqlDatabase, SqlStatement } from "./sql.js";
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 const published = (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
@@ -68,6 +68,21 @@ function wrapPg(pool: pg.Pool): SqlDatabase {
         return result.rows as Record<string, unknown>[];
       }, query);
     },
+    async batch(statements: SqlBatchStatement[]) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        for (const statement of statements) {
+          await client.query(toPg(statement.sql), statement.params ?? []);
+        }
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
   };
 }
 
@@ -78,6 +93,13 @@ function wrapPglite(db: PGlite): SqlDatabase {
         const result = await db.query(sql, params);
         return result.rows as Record<string, unknown>[];
       }, query);
+    },
+    async batch(statements: SqlBatchStatement[]) {
+      await db.transaction(async (tx) => {
+        for (const statement of statements) {
+          await tx.query(toPg(statement.sql), statement.params ?? []);
+        }
+      });
     },
   };
 }

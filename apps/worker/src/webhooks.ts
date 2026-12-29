@@ -87,6 +87,19 @@ export async function signPolarPayload(
   return `v1,${encodeBase64(digest)}`;
 }
 
+export function extractStripeBuyer(event: Record<string, unknown>): {
+  email: string | null;
+  sessionId: string | null;
+} {
+  const data = asRecord(event.data);
+  const object = asRecord(data?.object);
+  const details = asRecord(object?.customer_details);
+  return {
+    email: stringField(details, "email") ?? stringField(object, "customer_email"),
+    sessionId: stringField(object, "id"),
+  };
+}
+
 export function extractTenantIdFromStripe(event: Record<string, unknown>): string | null {
   const data = asRecord(event.data);
   const object = asRecord(data?.object);

@@ -1,6 +1,6 @@
 import { handleRequest } from "./app.js";
 import type { WorkerEnv } from "./env.js";
-import { SqlLicenseStore } from "./storage/sql.js";
+import { SqlLicenseStore, wrapD1Database } from "./storage/sql.js";
 
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
@@ -10,7 +10,7 @@ export default {
         headers: { "Content-Type": "application/json" },
       });
     }
-    const store = new SqlLicenseStore(env.DB);
+    const store = new SqlLicenseStore(wrapD1Database(env.DB));
     return handleRequest(request, { ...env, STORAGE: "d1" }, store);
   },
 };

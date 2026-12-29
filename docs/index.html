@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lemon Squeezy license key migration before March 31, 2027</title>
+  <meta name="description" content="Migrate Lemon Squeezy license keys before the March 31, 2027 shutdown. Export keys, import them, swap the license URL, cache a valid license during outages, and self-host if needed.">
+  <link rel="canonical" href="https://jeeem.github.io/lemonsqueezy-license-dropin/">
+  <style>
+    body { font-family: Georgia, serif; max-width: 760px; margin: 40px auto; padding: 0 20px; line-height: 1.55; color: #1b1a17; }
+    code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.92em; }
+    pre { background: #f4f1ea; padding: 12px; overflow: auto; }
+    a { color: #2f5bd0; }
+  </style>
+</head>
+<body>
+  <h1>Lemon Squeezy license key migration before March 31, 2027</h1>
+  <p>Lemon Squeezy stops processing payments on March 31, 2027, and hosted license checks at <code>api.lemonsqueezy.com</code> go away with it. This guide covers exporting existing keys, importing them into a drop-in License API, swapping the app URL, and keeping already shipped apps working.</p>
+  <p>Repository: <a href="https://github.com/jeeem/lemonsqueezy-license-dropin">github.com/jeeem/lemonsqueezy-license-dropin</a><br>
+  Hosted app: <a href="https://license-dropin.apps.grok.bot">license-dropin.apps.grok.bot</a></p>
+
+  <h2>Export license keys</h2>
+  <p>Lemon Squeezy order CSV files do not contain license keys. Export keys and activations with the CLI before the shutdown:</p>
+  <pre>npx lemonsqueezy-license-dropin export \
+  --api-key "$LEMON_SQUEEZY_API_KEY" \
+  --out backup.json</pre>
+  <p>The command writes <code>backup.json</code> and <code>backup.csv</code>. Keep both files private.</p>
+
+  <h2>Import the backup</h2>
+  <p>Create a hosted tenant from the backup:</p>
+  <pre>npx lemonsqueezy-license-dropin import --file backup.json</pre>
+  <p>You can also upload the same backup on the hosted app. Save the tenant ID, admin token, and recovery code. If the export has more than 25 keys, the free tenant keeps those keys pending. After a paid upgrade, the pending keys import automatically.</p>
+  <p>A later import adds new keys and leaves live key status and deactivated devices unchanged. Use refresh on the hosted page, or send <code>{"refresh": true}</code> with an import, only when you deliberately want to update existing keys from a newer Lemon Squeezy export.</p>
+
+  <h2>Swap the license URL</h2>
+  <p>Keep the same form fields and JSON. Change only the host:</p>
+  <pre>POST https://YOUR_DROPIN_HOST/t/TENANT_ID/v1/licenses/activate
+POST https://YOUR_DROPIN_HOST/t/TENANT_ID/v1/licenses/validate
+POST https://YOUR_DROPIN_HOST/t/TENANT_ID/v1/licenses/deactivate</pre>
+  <p>Self-hosted single tenant mode can keep <code>/v1/licenses/validate</code> on your own host.</p>
+  <p>Examples:</p>
+  <ul>
+    <li><a href="https://github.com/jeeem/lemonsqueezy-license-dropin/tree/main/examples/electron">Electron</a></li>
+    <li><a href="https://github.com/jeeem/lemonsqueezy-license-dropin/tree/main/examples/tauri">Tauri</a></li>
+    <li><a href="https://github.com/jeeem/lemonsqueezy-license-dropin/tree/main/examples/wordpress">WordPress</a></li>
+  </ul>
+
+  <h2>Cache a valid license during outages</h2>
+  <p>If a validate request fails because of a network error or timeout, keep using the last successful valid result for a limited time instead of locking the user out. Treat an explicit <code>valid: false</code> response as a real license failure. The Tauri and WordPress examples show this fail-soft pattern.</p>
+
+  <h2>Un-updated app versions still call Lemon Squeezy</h2>
+  <p>Shipping a new build does not update copies already installed on customer machines. Those older versions keep calling <code>api.lemonsqueezy.com</code>. After March 31, 2027, those checks fail unless the customer installs an updated build. Tell customers to update, and keep the old Lemon Squeezy keys in the imported backup so the new build can activate the same keys.</p>
+
+  <h2>Self-hosting</h2>
+  <p>You can run the Cloudflare Worker with D1 or the Node server. Self-hosted installs can set <code>SELF_HOST=1</code> to lift the hosted Free and Pro key limits. The Node server needs <code>DATABASE_URL</code> for persistence. See the repository README for the current commands.</p>
+
+  <h2>Data and support</h2>
+  <p>The hosted app stores tenant IDs, hashed admin tokens, hashed recovery codes, license keys, activations, pending imports, and the Stripe email and checkout session ID from a paid upgrade. Buyer email and checkout session ID are not shown publicly. Download an export from the admin panel, or delete the tenant there after confirmation. This service has no uptime guarantee. Payment questions can use the receipt email from Stripe.</p>
+</body>
+</html>

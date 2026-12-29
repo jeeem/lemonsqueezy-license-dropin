@@ -91,6 +91,9 @@ export function parseCsvImport(text: string): NormalizedLicenseKey[] {
       existing.customer_name = emptyToNull(cell(row, index, NAME_ALIASES)) ?? existing.customer_name;
       existing.activation_limit = parseLimit(cell(row, index, LIMIT_ALIASES), existing.activation_limit);
       existing.status = parseStatus(cell(row, index, STATUS_ALIASES), existing.status);
+      if (existing.status === "disabled") {
+        existing.disabled = true;
+      }
       existing.expires_at = formatLsTimestamp(emptyToNull(cell(row, index, EXPIRES_ALIASES))) ?? existing.expires_at;
       existing.created_at = formatLsTimestamp(emptyToNull(cell(row, index, CREATED_ALIASES))) ?? existing.created_at;
       existing.product_name = emptyToNull(cell(row, index, PRODUCT_ALIASES)) ?? existing.product_name;
@@ -337,13 +340,11 @@ function emptyKey(key: string): NormalizedLicenseKey {
 }
 
 function finalizeKey(key: NormalizedLicenseKey): NormalizedLicenseKey {
-  if (key.disabled) {
+  if (key.disabled || key.status === "disabled") {
+    key.disabled = true;
     key.status = "disabled";
-  } else if (key.status !== "expired" && key.status !== "disabled") {
-    key.status = key.instances.length > 0 ? "active" : key.status === "active" ? "active" : "inactive";
-    if (key.instances.length > 0) {
-      key.status = "active";
-    }
+  } else if (key.status !== "expired") {
+    key.status = key.instances.length > 0 || key.status === "active" ? "active" : "inactive";
   }
   return key;
 }

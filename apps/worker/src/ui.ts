@@ -88,6 +88,10 @@ export function renderAppHtml(): string {
     .step.current { color: var(--text); border-color: var(--accent); background: var(--bg-elev); }
     .step strong { display: block; font-size: 12px; font-family: var(--mono); margin-bottom: 4px; }
     .restore { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .admin { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .admin table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .admin th, .admin td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .preview { margin-top: 10px; }
     @media (max-width: 860px) {
       .grid, .price-grid { grid-template-columns: 1fr; }
       header { flex-direction: column; align-items: flex-start; }
@@ -158,14 +162,18 @@ export function renderAppHtml(): string {
         </div>
 
         <div id="step1">
-          <label for="payload">Paste a Lemon Squeezy CSV or JSON export</label>
-          <textarea id="payload" placeholder="key,status,activation_limit,customer_email"></textarea>
+          <label for="payload">Paste a CLI backup JSON or CSV</label>
+          <p class="muted">Lemon Squeezy order CSVs do not include license keys. Export keys first with <code>npx lemonsqueezy-license-dropin export --api-key "$LEMON_SQUEEZY_API_KEY" --out backup.json</code>, then paste or upload <code>backup.json</code> or <code>backup.csv</code>.</p>
+          <textarea id="payload" placeholder="Paste backup.json or backup.csv from the CLI export"></textarea>
           <div class="row">
             <button type="button" class="primary" id="createBtn">Create hosted endpoint</button>
             <button type="button" id="sampleBtn">Load Sample Keys</button>
-            <label class="btn" for="fileInput">Upload file</label>
+            <label class="btn" for="fileInput">Upload backup file</label>
             <input id="fileInput" type="file" accept=".csv,.json,text/csv,application/json" hidden>
           </div>
+          <p class="muted preview" id="importPreview">Choose a backup to preview key count and statuses.</p>
+          <label style="margin-top:10px;"><input id="importRefresh" type="checkbox"> Refresh existing keys from this backup</label>
+          <p class="muted">Leave refresh unchecked to add new keys only. A normal reimport does not change live key status or bring back deactivated devices.</p>
           <p class="muted" id="importStatus">Free forever for up to 25 keys. More than 25 keys needs the $19 Pro upgrade.</p>
         </div>
 
@@ -175,9 +183,16 @@ export function renderAppHtml(): string {
             <div><span>Validate URL</span><code id="validateUrl"></code></div>
             <div><span>Tenant ID</span><code id="tenantId"></code></div>
             <div><span>Admin token (save this)</span><code id="adminToken"></code></div>
+            <div><span>Recovery code (save this)</span><code id="recoveryCode"></code></div>
             <div><span>Plan</span><code id="planLabel"></code></div>
           </div>
+          <p class="muted">Save the tenant ID, admin token, and recovery code before checkout. The recovery file can restore this tenant later.</p>
+          <label style="margin-top:12px;"><input id="savedCredentials" type="checkbox"> I saved the tenant ID and admin token</label>
           <div class="row">
+            <button type="button" id="copyTenant">Copy tenant ID</button>
+            <button type="button" id="copyToken">Copy admin token</button>
+            <button type="button" id="copyRecovery">Copy recovery code</button>
+            <button type="button" id="downloadRecovery">Download recovery file</button>
             <button type="button" id="copyBase">Copy base URL</button>
             <button type="button" class="primary" id="testBtn">Test /v1/licenses/validate</button>
             <button type="button" id="newTenantBtn">Start a new tenant</button>
@@ -204,18 +219,45 @@ npx wrangler d1 migrations apply lemonsqueezy-license-dropin --remote --config a
 npx wrangler deploy --config apps/worker/wrangler.toml</pre>
         </div>
 
+        <div class="admin hidden" id="adminPanel">
+          <h3 style="margin-top:0;">Manage licenses</h3>
+          <p class="muted">Search keys, add a key, disable or re-enable a key, reset devices, or download a backup the importer accepts.</p>
+          <label for="adminSearch">Search keys</label>
+          <input id="adminSearch" type="text" autocomplete="off" placeholder="Key, email, or customer name">
+          <div class="row">
+            <button type="button" id="adminSearchBtn">Search</button>
+            <button type="button" id="adminExportBtn">Download export</button>
+          </div>
+          <div class="row">
+            <input id="adminNewKey" type="text" placeholder="Optional key, or leave blank to generate one">
+            <input id="adminNewEmail" type="text" placeholder="Customer email">
+            <button type="button" id="adminCreateBtn">Create key</button>
+          </div>
+          <div id="adminKeys"></div>
+          <p class="muted" id="adminStatus"></p>
+          <div class="row">
+            <button type="button" id="adminDeleteBtn">Delete this tenant</button>
+          </div>
+        </div>
+
         <div class="restore">
           <h3 style="margin-top:0;">Restore a tenant</h3>
-          <p class="muted">Reload keeps this browser's tenant. To restore on another device, enter the tenant ID and admin token.</p>
+          <p class="muted">Reload keeps this browser's tenant. To restore on another device, enter the tenant ID and admin token, or upload the recovery file.</p>
           <label for="restoreTenantId">Tenant ID</label>
           <input id="restoreTenantId" type="text" autocomplete="off">
           <label for="restoreAdminToken" style="margin-top:12px;">Admin token</label>
           <input id="restoreAdminToken" type="password" autocomplete="off">
+          <label for="restoreRecoveryCode" style="margin-top:12px;">Recovery code, if you need a new admin token</label>
+          <input id="restoreRecoveryCode" type="password" autocomplete="off">
           <div class="row">
             <button type="button" id="restoreBtn">Restore tenant</button>
+            <label class="btn" for="restoreFile">Upload recovery file</label>
+            <input id="restoreFile" type="file" accept=".json,application/json" hidden>
+            <button type="button" id="recoverBtn">Rotate admin token</button>
           </div>
           <p class="muted" id="restoreStatus"></p>
         </div>
+
       </div>
 
       <aside class="card">
@@ -249,6 +291,13 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       </aside>
     </section>
 
+    <section class="card" style="margin-top:18px;">
+      <h2 style="margin-top:0;">Data and support</h2>
+      <p class="muted">The hosted app stores tenant IDs, hashed admin tokens, hashed recovery codes, license keys, activations, pending imports, and the Stripe email and checkout session ID from a paid upgrade. Buyer email and checkout session ID are not shown publicly.</p>
+      <p class="muted">Download an export from the admin panel, or delete the tenant there after confirmation. This service has no uptime guarantee. Payment questions can use the receipt email from Stripe.</p>
+      <p class="muted">Migration guide: <a href="https://github.com/jeeem/lemonsqueezy-license-dropin/tree/main/docs">Lemon Squeezy license key migration</a>.</p>
+    </section>
+
     <p class="footer" id="pageFooter">Open source under MIT. Free forever up to 25 keys. Pro is $19 one-time for up to 5,000 keys. Hosted at https://license-dropin.apps.grok.bot</p>
   </div>
 
@@ -263,6 +312,7 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
     const state = {
       tenantId: null,
       adminToken: null,
+      recoveryCode: null,
       dropInBaseUrl: null,
       pendingPayload: null,
       awaitingPayment: false,
@@ -294,6 +344,7 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         tenantId: state.tenantId,
         adminToken: state.adminToken,
+        recoveryCode: state.recoveryCode,
         dropInBaseUrl: state.dropInBaseUrl,
         pendingPayload: state.pendingPayload,
         awaitingPayment: state.awaitingPayment,
@@ -304,6 +355,7 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       localStorage.removeItem(STORAGE_KEY);
       state.tenantId = null;
       state.adminToken = null;
+      state.recoveryCode = null;
       state.dropInBaseUrl = null;
       state.pendingPayload = null;
       state.awaitingPayment = false;
@@ -317,6 +369,7 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
         if (!saved || !saved.tenantId || saved.tenantId === "demo" || !saved.adminToken) return false;
         state.tenantId = saved.tenantId;
         state.adminToken = saved.adminToken;
+        state.recoveryCode = saved.recoveryCode || null;
         state.dropInBaseUrl = saved.dropInBaseUrl;
         state.pendingPayload = saved.pendingPayload || null;
         state.awaitingPayment = Boolean(saved.awaitingPayment);
@@ -332,7 +385,10 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       $("validateUrl").textContent = (state.dropInBaseUrl || "") + "/v1/licenses/validate";
       $("tenantId").textContent = state.tenantId || "";
       $("adminToken").textContent = state.adminToken || "";
+      $("recoveryCode").textContent = state.recoveryCode || "";
       $("planLabel").textContent = (plan || "free") + " (" + (keyCount ?? 0) + " / " + (keyLimit ?? 25) + " keys)";
+      $("adminPanel").classList.toggle("hidden", !state.tenantId || state.tenantId === "demo");
+      if (state.tenantId && state.tenantId !== "demo") loadAdminKeys();
       $("createBtn").textContent = state.tenantId ? "Import keys into this tenant" : "Create hosted endpoint";
       $("restoreTenantId").value = state.tenantId || "";
       $("restoreAdminToken").value = state.adminToken || "";
@@ -417,6 +473,7 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       }
       state.tenantId = data.tenantId;
       state.adminToken = data.adminToken;
+      state.recoveryCode = data.recoveryCode || state.recoveryCode;
       state.dropInBaseUrl = data.dropInBaseUrl;
       state.plan = data.plan;
       persist();
@@ -426,15 +483,15 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
 
     async function ensureCheckoutTenant() {
       if (state.tenantId && state.tenantId !== "demo" && state.adminToken) {
-        return state.tenantId;
+        return { tenantId: state.tenantId, created: false };
       }
       const payload = $("payload").value.trim();
-      const data = await createTenant("");
-      if (payload) {
+      const data = await createTenant(payload);
+      if (data.pendingImport || data.upgrade) {
         state.pendingPayload = payload;
         persist();
       }
-      return data.tenantId;
+      return { tenantId: data.tenantId, created: true, pendingImport: Boolean(data.pendingImport || data.upgrade) };
     }
 
     async function importIntoTenant(payload) {
@@ -444,7 +501,7 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
           "Content-Type": "application/json",
           Authorization: "Bearer " + state.adminToken,
         },
-        body: JSON.stringify({ payload }),
+        body: JSON.stringify({ payload, refresh: Boolean($("importRefresh") && $("importRefresh").checked) }),
       });
       const data = await res.json();
       return { res, data };
@@ -522,9 +579,21 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       $("pricingNote").textContent = "Preparing a tenant for checkout...";
       $("upgradeNote").textContent = "Preparing a tenant for checkout...";
       try {
-        const tenantId = await ensureCheckoutTenant();
+        const prepared = await ensureCheckoutTenant();
+        const tenantId = prepared.tenantId;
         if (!tenantId || tenantId === "demo") {
           throw new Error("Checkout needs a real tenant ID.");
+        }
+        if (prepared.created || !$("savedCredentials").checked) {
+          setStep(3);
+          $("pricingNote").textContent = "Save the tenant ID, admin token, and recovery code, then confirm that before checkout.";
+          $("upgradeNote").textContent = prepared.pendingImport
+            ? "Tenant " + tenantId + " is ready. Save the credentials, then pay. After payment, the pending keys import automatically."
+            : "Save the tenant ID, admin token, and recovery code, then confirm that before checkout.";
+          $("pricingNote").className = "muted";
+          $("upgradeNote").className = "muted";
+          buttons.forEach((el) => { el.disabled = false; });
+          return;
         }
         state.awaitingPayment = true;
         persist();
@@ -603,6 +672,7 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
 
     $("sampleBtn").addEventListener("click", () => {
       $("payload").value = SAMPLE;
+      updateImportPreview();
       $("importStatus").textContent = "Sample keys loaded. Create the hosted endpoint to continue.";
       $("importStatus").className = "muted";
     });
@@ -611,7 +681,9 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       const file = event.target.files && event.target.files[0];
       if (!file) return;
       $("payload").value = await file.text();
+      updateImportPreview();
     });
+    $("payload").addEventListener("input", updateImportPreview);
 
     $("createBtn").addEventListener("click", () => {
       handleImport().catch((error) => showError(error instanceof Error ? error.message : "Import failed."));
@@ -619,6 +691,30 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
 
     $("copyBase").addEventListener("click", async () => {
       if (state.dropInBaseUrl) await navigator.clipboard.writeText(state.dropInBaseUrl);
+    });
+    $("copyTenant").addEventListener("click", async () => {
+      if (state.tenantId) await navigator.clipboard.writeText(state.tenantId);
+    });
+    $("copyToken").addEventListener("click", async () => {
+      if (state.adminToken) await navigator.clipboard.writeText(state.adminToken);
+    });
+    $("copyRecovery").addEventListener("click", async () => {
+      if (state.recoveryCode) await navigator.clipboard.writeText(state.recoveryCode);
+    });
+    $("downloadRecovery").addEventListener("click", () => {
+      if (!state.tenantId || !state.adminToken) return;
+      const blob = new Blob([JSON.stringify({
+        format: "lemonsqueezy-license-dropin-recovery",
+        tenantId: state.tenantId,
+        adminToken: state.adminToken,
+        recoveryCode: state.recoveryCode,
+        dropInBaseUrl: state.dropInBaseUrl,
+      }, null, 2)], { type: "application/json" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = state.tenantId + "-recovery.json";
+      link.click();
+      URL.revokeObjectURL(link.href);
     });
 
     $("testBtn").addEventListener("click", async () => {
@@ -660,6 +756,7 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
     $("upgradeBtn").addEventListener("click", () => startCheckout($("upgradeBtn")));
 
     $("newTenantBtn").addEventListener("click", () => {
+      if (!confirm("Start a new tenant? This discards the saved session in this browser.")) return;
       clearSession();
       $("payload").value = "";
       $("createBtn").textContent = "Create hosted endpoint";
@@ -676,6 +773,48 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       setStep(1);
     });
 
+    $("restoreFile").addEventListener("change", async (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        if (data.tenantId) $("restoreTenantId").value = data.tenantId;
+        if (data.adminToken) $("restoreAdminToken").value = data.adminToken;
+        if (data.recoveryCode) $("restoreRecoveryCode").value = data.recoveryCode;
+        $("restoreStatus").textContent = "Recovery file loaded. Restoring tenant...";
+        $("restoreStatus").className = "muted";
+        $("restoreBtn").click();
+      } catch {
+        $("restoreStatus").textContent = "That recovery file could not be read.";
+        $("restoreStatus").className = "bad";
+      }
+    });
+
+    $("recoverBtn").addEventListener("click", async () => {
+      const tenantId = $("restoreTenantId").value.trim();
+      const recoveryCode = $("restoreRecoveryCode").value.trim();
+      if (!tenantId || !recoveryCode) {
+        $("restoreStatus").textContent = "Enter a tenant ID and recovery code.";
+        $("restoreStatus").className = "bad";
+        return;
+      }
+      try {
+        const res = await fetch("/api/tenants/" + tenantId + "/recover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ recoveryCode }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Could not rotate the admin token.");
+        $("restoreAdminToken").value = data.adminToken;
+        $("restoreStatus").textContent = "New admin token issued. Click Restore tenant.";
+        $("restoreStatus").className = "ok";
+      } catch (error) {
+        $("restoreStatus").textContent = error instanceof Error ? error.message : "Could not rotate the admin token.";
+        $("restoreStatus").className = "bad";
+      }
+    });
+
     $("restoreBtn").addEventListener("click", async () => {
       const tenantId = $("restoreTenantId").value.trim();
       const adminToken = $("restoreAdminToken").value.trim();
@@ -684,21 +823,26 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
         $("restoreStatus").className = "bad";
         return;
       }
-      state.tenantId = tenantId;
-      state.adminToken = adminToken;
+      const previous = {
+        tenantId: state.tenantId,
+        adminToken: state.adminToken,
+        recoveryCode: state.recoveryCode,
+        dropInBaseUrl: state.dropInBaseUrl,
+        pendingPayload: state.pendingPayload,
+        awaitingPayment: state.awaitingPayment,
+        plan: state.plan,
+      };
       try {
-        const probe = await fetch("/api/tenants/" + tenantId + "/import", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: "Bearer " + adminToken,
-          },
-          body: JSON.stringify({ payload: "" }),
+        const probe = await fetch("/api/tenants/" + tenantId + "/keys?limit=1", {
+          headers: { Authorization: "Bearer " + adminToken },
         });
         const probeBody = await probe.json();
         if (!probe.ok) {
           throw new Error(probeBody.error || "Could not restore that tenant.");
         }
+        state.tenantId = tenantId;
+        state.adminToken = adminToken;
+        state.recoveryCode = $("restoreRecoveryCode").value.trim() || state.recoveryCode;
         const status = await refreshStatus();
         persist();
         setStep(status && status.plan === "pro" ? 3 : 2);
@@ -707,11 +851,193 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
         if (state.awaitingPayment || (status && status.plan !== "pro" && state.pendingPayload)) startPolling();
         if (status && status.plan === "pro") await importPendingIfPro();
       } catch (error) {
-        clearSession();
+        state.tenantId = previous.tenantId;
+        state.adminToken = previous.adminToken;
+        state.recoveryCode = previous.recoveryCode;
+        state.dropInBaseUrl = previous.dropInBaseUrl;
+        state.pendingPayload = previous.pendingPayload;
+        state.awaitingPayment = previous.awaitingPayment;
+        state.plan = previous.plan;
         $("restoreStatus").textContent = error instanceof Error ? error.message : "Could not restore that tenant.";
         $("restoreStatus").className = "bad";
       }
     });
+
+    $("adminSearchBtn").addEventListener("click", () => loadAdminKeys());
+    $("adminCreateBtn").addEventListener("click", () => createAdminKey());
+    $("adminExportBtn").addEventListener("click", () => downloadAdminExport());
+    $("adminDeleteBtn").addEventListener("click", () => deleteAdminTenant());
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\\"": "&quot;",
+        "'": "&#39;",
+      }[ch]));
+    }
+
+    function updateImportPreview() {
+      const raw = $("payload").value.trim();
+      if (!raw) {
+        $("importPreview").textContent = "Choose a backup to preview key count and statuses.";
+        return;
+      }
+      try {
+        const preview = previewImport(raw);
+        $("importPreview").textContent = preview.count + " keys. " + preview.summary;
+      } catch {
+        $("importPreview").textContent = "Could not preview that backup. Use a CLI export JSON or CSV.";
+      }
+    }
+
+    function previewImport(raw) {
+      const statuses = {};
+      let count = 0;
+      if (raw.startsWith("{") || raw.startsWith("[")) {
+        const data = JSON.parse(raw);
+        const keys = Array.isArray(data) ? data : (data.keys || data.license_keys || data.data || []);
+        count = keys.length;
+        keys.forEach((item) => {
+          const attrs = item && item.attributes ? item.attributes : item;
+          const status = String((attrs && (attrs.status || (attrs.disabled ? "disabled" : "inactive"))) || "inactive");
+          statuses[status] = (statuses[status] || 0) + 1;
+        });
+      } else {
+        const lines = raw.split(/\\r?\\n/).filter(Boolean);
+        const header = lines[0].toLowerCase();
+        const statusIndex = header.split(",").findIndex((cell) => cell.trim() === "status");
+        const rows = header.includes("key") ? lines.slice(1) : lines;
+        const seen = {};
+        rows.forEach((line) => {
+          const cols = line.split(",");
+          const key = (cols[0] || "").trim();
+          if (!key || seen[key]) return;
+          seen[key] = true;
+          count += 1;
+          const status = statusIndex >= 0 ? (cols[statusIndex] || "inactive").trim() || "inactive" : "inactive";
+          statuses[status] = (statuses[status] || 0) + 1;
+        });
+      }
+      const summary = Object.keys(statuses).map((status) => statuses[status] + " " + status).join(", ") || "no statuses";
+      return { count, summary };
+    }
+
+    async function adminFetch(path, init) {
+      const res = await fetch("/api/tenants/" + state.tenantId + path, {
+        ...init,
+        headers: {
+          Authorization: "Bearer " + state.adminToken,
+          ...(init && init.headers ? init.headers : {}),
+        },
+      });
+      return res;
+    }
+
+    async function loadAdminKeys() {
+      if (!state.tenantId || !state.adminToken) return;
+      const q = $("adminSearch").value.trim();
+      const res = await adminFetch("/keys?q=" + encodeURIComponent(q) + "&limit=50");
+      const data = await res.json();
+      if (!res.ok) {
+        $("adminStatus").textContent = data.error || "Could not load keys.";
+        $("adminStatus").className = "bad";
+        return;
+      }
+      const rows = (data.keys || []).map((item) => {
+        const devices = (item.instances || []).map((instance) => instance.name || instance.id).join(", ") || "none";
+        return "<tr><td>" + escapeHtml(item.key) + "</td><td>" + escapeHtml(item.status) + "</td><td>" + escapeHtml(devices) + "</td><td>" +
+          "<button type=\\"button\\" data-admin=\\"disable\\" data-key=\\"" + escapeHtml(item.key) + "\\">Disable</button> " +
+          "<button type=\\"button\\" data-admin=\\"enable\\" data-key=\\"" + escapeHtml(item.key) + "\\">Enable</button> " +
+          "<button type=\\"button\\" data-admin=\\"reset-devices\\" data-key=\\"" + escapeHtml(item.key) + "\\">Reset devices</button>" +
+          "</td></tr>";
+      }).join("");
+      $("adminKeys").innerHTML = "<table><thead><tr><th>Key</th><th>Status</th><th>Devices</th><th></th></tr></thead><tbody>" +
+        (rows || "<tr><td colspan=\\"4\\">No keys found.</td></tr>") + "</tbody></table>";
+      $("adminKeys").querySelectorAll("button[data-admin]").forEach((button) => {
+        button.addEventListener("click", () => mutateAdminKey(button.dataset.admin, button.dataset.key));
+      });
+      $("adminStatus").textContent = data.total + (data.total === 1 ? " key." : " keys.");
+      $("adminStatus").className = "muted";
+    }
+
+    async function mutateAdminKey(action, key) {
+      const res = await adminFetch("/keys/" + action, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        $("adminStatus").textContent = data.error || "Could not update that key.";
+        $("adminStatus").className = "bad";
+        return;
+      }
+      await loadAdminKeys();
+    }
+
+    async function createAdminKey() {
+      const res = await adminFetch("/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          key: $("adminNewKey").value.trim() || undefined,
+          customer_email: $("adminNewEmail").value.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        $("adminStatus").textContent = data.error || "Could not create that key.";
+        $("adminStatus").className = "bad";
+        return;
+      }
+      $("adminNewKey").value = "";
+      $("adminNewEmail").value = "";
+      await loadAdminKeys();
+    }
+
+    async function downloadAdminExport() {
+      const res = await adminFetch("/export");
+      if (!res.ok) {
+        const data = await res.json();
+        $("adminStatus").textContent = data.error || "Could not export keys.";
+        $("adminStatus").className = "bad";
+        return;
+      }
+      const blob = await res.blob();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = state.tenantId + "-keys.json";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    }
+
+    async function deleteAdminTenant() {
+      if (!confirm("Delete this tenant and all of its keys? This cannot be undone.")) return;
+      const typed = prompt("Type the tenant ID to confirm deletion.");
+      if (typed !== state.tenantId) {
+        $("adminStatus").textContent = "Tenant ID did not match. Nothing was deleted.";
+        $("adminStatus").className = "bad";
+        return;
+      }
+      const res = await adminFetch("", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: state.tenantId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        $("adminStatus").textContent = data.error || "Could not delete that tenant.";
+        $("adminStatus").className = "bad";
+        return;
+      }
+      clearSession();
+      setStep(1);
+      $("adminPanel").classList.add("hidden");
+      $("importStatus").textContent = "Tenant deleted.";
+      $("importStatus").className = "ok";
+    }
 
     window.addEventListener("pageshow", () => {
       if (state.awaitingPayment) startPolling();

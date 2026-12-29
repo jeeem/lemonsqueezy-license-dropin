@@ -66,6 +66,11 @@ abc-1,id-1|id-2,Mac|Windows,2024-01-01T00:00:00.000000Z|2024-01-02T00:00:00.0000
   it("ignores non-export text that has no key header", () => {
     expect(parseCsvImport("export const SAMPLE_KEYS = []\n")).toEqual([]);
   });
+
+  it("marks a CSV key disabled when only status=disabled is present", () => {
+    const keys = parseCsvImport("key,status\nabc-disabled,disabled\n");
+    expect(keys[0]).toMatchObject({ key: "abc-disabled", status: "disabled", disabled: true });
+  });
 });
 
 describe("parseJsonImport", () => {

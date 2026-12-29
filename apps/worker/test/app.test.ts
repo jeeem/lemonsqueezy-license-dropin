@@ -79,6 +79,12 @@ describe("worker app", () => {
     expect(html).toContain("/import");
     expect(html).toContain("Start a new tenant");
     expect(html).toContain("Restore a tenant");
+    expect(html).toContain("npx lemonsqueezy-license-dropin export");
+    expect(html).toContain("Download recovery file");
+    expect(html).toContain("Copy tenant ID");
+    expect(html).toContain("Manage licenses");
+    expect(html).toContain("Refresh existing keys from this backup");
+    expect(html).toContain("I saved the tenant ID and admin token");
     expect(html).toContain("--config apps/worker/wrangler.toml");
     expect(html).toContain("This export has more than 25 keys. Upgrade this tenant to Pro, then the keys import automatically.");
     expect(html).not.toContain('$("importStatus").textContent = data.message');
@@ -91,6 +97,8 @@ describe("worker app", () => {
     expect(html).not.toMatch(/id="upgradeBtn"[^>]*href=/);
     expect(html).not.toContain('href="https://buy.stripe.com/00w5kFgmA67nbut0mm1gs00"');
     expect(html).not.toContain("\u2014");
+    const script = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
+    expect(() => new Function(script)).not.toThrow();
   });
 
   it("creates a tenant, imports sample keys, and validates them", async () => {
@@ -546,4 +554,341 @@ describe("worker app", () => {
     expect(response.status).toBe(200);
     expect(((await response.json()) as { valid: boolean }).valid).toBe(true);
   });
+
+  it("stores pending over-limit keys and imports them after a paid webhook", async () => {
+    const store = makeStore();
+    const keys = Array.from({ length: 26 }, (_, index) => `pending-${index}`).join("\n");
+    const created = await call(store, "/api/tenants", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keys: keys.split("\n").map((key) => ({ key })) }),
+    });
+    const tenant = (await created.json()) as {
+      tenantId: string;
+      adminToken: string;
+      message: string;
+      pendingImport: boolean;
+      recoveryCode: string;
+    };
+    expect(tenant.pendingImport).toBe(true);
+    expect(tenant.message).toContain("import automatically");
+    expect(tenant.recoveryCode.startsWith("rcv_")).toBe(true);
+    expect(await store.countKeys(tenant.tenantId)).toBe(0);
+    expect((await store.getPendingImport(tenant.tenantId))?.keyCount).toBe(26);
+
+    const empty = await call(store, `/api/tenants/${tenant.tenantId}/import`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tenant.adminToken}`,
+      },
+      body: JSON.stringify({ payload: "" }),
+    });
+    expect(empty.status).toBe(200);
+    expect((await store.getPendingImport(tenant.tenantId))?.keyCount).toBe(26);
+
+    const webhook = await signedStripe(store, {
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_test_123",
+          client_reference_id: tenant.tenantId,
+          payment_status: "paid",
+          customer_details: { email: "buyer@example.com" },
+        },
+      },
+    });
+    expect(webhook.status).toBe(200);
+    expect(((await webhook.json()) as { importedPending: boolean }).importedPending).toBe(true);
+    expect(await store.countKeys(tenant.tenantId)).toBe(26);
+    const stored = await store.getTenant(tenant.tenantId);
+    expect(stored?.buyerEmail).toBe("buyer@example.com");
+    expect(stored?.checkoutSessionId).toBe("cs_test_123");
+    const status = await call(store, `/api/tenants/${tenant.tenantId}/status`);
+    const statusBody = (await status.json()) as Record<string, unknown>;
+    expect(statusBody.buyerEmail).toBeUndefined();
+    expect(statusBody.checkoutSessionId).toBeUndefined();
+    expect(statusBody.keyCount).toBe(26);
+
+    const again = await signedStripe(store, {
+      type: "checkout.session.completed",
+      data: { object: { client_reference_id: tenant.tenantId, payment_status: "paid" } },
+    });
+    expect(((await again.json()) as { already: boolean; importedPending: boolean }).already).toBe(true);
+    expect(await store.countKeys(tenant.tenantId)).toBe(26);
+  });
+
+  it("lets an admin manage keys and blocks the demo tenant", async () => {
+    const store = makeStore();
+    const created = await call(store, "/api/tenants", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payload: SAMPLE_CSV }),
+    });
+    const tenant = (await created.json()) as { tenantId: string; adminToken: string };
+    const auth = { Authorization: `Bearer ${tenant.adminToken}`, "Content-Type": "application/json" };
+
+    const listed = await call(store, `/api/tenants/${tenant.tenantId}/keys?q=ada`, { headers: auth });
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { total: number }).total).toBe(1);
+
+    const createdKey = await call(store, `/api/tenants/${tenant.tenantId}/keys`, {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ key: "manual-key", customer_email: "new@example.com" }),
+    });
+    expect(createdKey.status).toBe(200);
+
+    const disabled = await call(store, `/api/tenants/${tenant.tenantId}/keys/disable`, {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ key: "manual-key" }),
+    });
+    expect(((await disabled.json()) as { key: { status: string } }).key.status).toBe("disabled");
+
+    const enabled = await call(store, `/api/tenants/${tenant.tenantId}/keys/enable`, {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ key: "manual-key" }),
+    });
+    expect(((await enabled.json()) as { key: { status: string } }).key.status).toBe("inactive");
+
+    const exported = await call(store, `/api/tenants/${tenant.tenantId}/export`, { headers: auth });
+    const portable = (await exported.json()) as { format: string; keys: Array<{ key: string }> };
+    expect(portable.format).toBe("lemonsqueezy-license-dropin");
+    expect(portable.keys.some((item) => item.key === "manual-key")).toBe(true);
+
+    const demo = await call(store, "/api/tenants/demo/keys", { headers: auth });
+    expect(demo.status).toBe(403);
+
+    const deleted = await call(store, `/api/tenants/${tenant.tenantId}`, {
+      method: "DELETE",
+      headers: auth,
+      body: JSON.stringify({ confirm: tenant.tenantId }),
+    });
+    expect(deleted.status).toBe(200);
+    expect(await store.getTenant(tenant.tenantId)).toBeNull();
+  });
+
+  it("rotates the admin token with a recovery code", async () => {
+    const store = makeStore();
+    const created = await call(store, "/api/tenants", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const tenant = (await created.json()) as { tenantId: string; adminToken: string; recoveryCode: string };
+    const recovered = await call(store, `/api/tenants/${tenant.tenantId}/recover`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recoveryCode: tenant.recoveryCode }),
+    });
+    expect(recovered.status).toBe(200);
+    const next = (await recovered.json()) as { adminToken: string };
+    expect(next.adminToken).not.toBe(tenant.adminToken);
+    const denied = await call(store, `/api/tenants/${tenant.tenantId}/import`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${tenant.adminToken}` },
+      body: JSON.stringify({ payload: "" }),
+    });
+    expect(denied.status).toBe(403);
+  });
+
+  it("does not clobber live key state when an older backup is imported again", async () => {
+    const store = makeStore();
+    const created = await call(store, "/api/tenants", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payload: SAMPLE_CSV }),
+    });
+    const tenant = (await created.json()) as { tenantId: string; adminToken: string };
+    const activate = await call(store, `/t/${tenant.tenantId}/v1/licenses/activate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        license_key: "38b1460a-5104-4067-a91d-77b872934d51",
+        instance_name: "live-mac",
+      }),
+    });
+    const instanceId = ((await activate.json()) as { instance: { id: string } }).instance.id;
+    await call(store, `/t/${tenant.tenantId}/v1/licenses/deactivate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        license_key: "38b1460a-5104-4067-a91d-77b872934d51",
+        instance_id: instanceId,
+      }),
+    });
+    await call(store, `/t/${tenant.tenantId}/v1/licenses/deactivate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        license_key: "80e15db5-c796-436b-850c-8f9c98a48abe",
+        instance_id: "f70a79fa-6054-433e-9c1b-6075344292e4",
+      }),
+    });
+
+    const reimport = await call(store, `/api/tenants/${tenant.tenantId}/import`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tenant.adminToken}`,
+      },
+      body: JSON.stringify({ payload: SAMPLE_CSV }),
+    });
+    expect(reimport.status).toBe(200);
+    expect(((await reimport.json()) as { skipped: number }).skipped).toBe(3);
+
+    const live = await store.getKey(tenant.tenantId, "38b1460a-5104-4067-a91d-77b872934d51");
+    expect(live?.instances).toEqual([]);
+    const restoredDevice = await store.getKey(tenant.tenantId, "80e15db5-c796-436b-850c-8f9c98a48abe");
+    expect(restoredDevice?.instances).toEqual([]);
+    expect(await store.wasInstanceDeactivated(tenant.tenantId, "80e15db5-c796-436b-850c-8f9c98a48abe", "f70a79fa-6054-433e-9c1b-6075344292e4")).toBe(true);
+
+    const refresh = await call(store, `/api/tenants/${tenant.tenantId}/import`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tenant.adminToken}`,
+      },
+      body: JSON.stringify({ payload: SAMPLE_CSV, refresh: true }),
+    });
+    expect(refresh.status).toBe(200);
+    expect(((await refresh.json()) as { updated: number }).updated).toBe(3);
+    expect((await store.getKey(tenant.tenantId, "80e15db5-c796-436b-850c-8f9c98a48abe"))?.instances).toEqual([]);
+    expect(await store.wasInstanceDeactivated(tenant.tenantId, "80e15db5-c796-436b-850c-8f9c98a48abe", "f70a79fa-6054-433e-9c1b-6075344292e4")).toBe(true);
+  });
+
+  it("keeps a CSV disabled key invalid after a device is deactivated", async () => {
+    const store = makeStore();
+    const created = await call(store, "/api/tenants", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        payload:
+          "key,status,instance_id,instance_name\ndisabled-csv,disabled,dev-1,laptop\n",
+      }),
+    });
+    const tenant = (await created.json()) as { tenantId: string };
+    const before = await call(store, `/t/${tenant.tenantId}/v1/licenses/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ license_key: "disabled-csv" }),
+    });
+    expect(before.status).toBe(400);
+    expect(((await before.json()) as { valid: boolean }).valid).toBe(false);
+
+    const deactivated = await call(store, `/t/${tenant.tenantId}/v1/licenses/deactivate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ license_key: "disabled-csv", instance_id: "dev-1" }),
+    });
+    expect(deactivated.status).toBe(200);
+
+    const after = await call(store, `/t/${tenant.tenantId}/v1/licenses/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ license_key: "disabled-csv" }),
+    });
+    expect(after.status).toBe(400);
+    expect(((await after.json()) as { valid: boolean; error: string }).error).toContain("disabled");
+  });
+
+  it("accepts a realistic export larger than 2 MB", async () => {
+    const store = makeStore();
+    const payload = realisticExport(5000);
+    expect(payload.length).toBeGreaterThan(2_000_000);
+    const created = await call(
+      store,
+      "/api/tenants",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+      },
+      { ...env, SELF_HOST: "1" },
+    );
+    expect(created.status).toBe(200);
+    expect(((await created.json()) as { keyCount: number }).keyCount).toBe(5000);
+  });
+
+  it("keeps a realistic over-limit CLI export pending and imports it after payment", async () => {
+    const store = makeStore();
+    const payload = realisticExport(5000);
+    expect(payload.length).toBeGreaterThan(2_000_000);
+    const created = await call(store, "/api/tenants", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+    });
+    expect(created.status).toBe(200);
+    const tenant = (await created.json()) as {
+      tenantId: string;
+      pendingImport: boolean;
+      pendingKeyCount: number;
+      message: string;
+      checkoutUrl: string;
+    };
+    expect(tenant.pendingImport).toBe(true);
+    expect(tenant.pendingKeyCount).toBe(5000);
+    expect(tenant.message).toContain("import automatically");
+    expect(tenant.checkoutUrl).toContain(`client_reference_id=${tenant.tenantId}`);
+    expect(await store.countKeys(tenant.tenantId)).toBe(0);
+    expect((await store.getPendingImport(tenant.tenantId))?.keyCount).toBe(5000);
+
+    const webhook = await signedStripe(store, {
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_test_bulk",
+          client_reference_id: tenant.tenantId,
+          payment_status: "paid",
+          customer_details: { email: "bulk@example.com" },
+        },
+      },
+    });
+    expect(webhook.status).toBe(200);
+    expect(((await webhook.json()) as { importedPending: boolean }).importedPending).toBe(true);
+    expect(await store.countKeys(tenant.tenantId)).toBe(5000);
+    expect(await store.getPendingImport(tenant.tenantId)).toBeNull();
+  });
 });
+
+function realisticExport(count: number): string {
+  const keys = Array.from({ length: count }, (_, index) => {
+    const n = String(index).padStart(4, "0");
+    return {
+      id: index + 1,
+      key: `aaaaaaaa-bbbb-cccc-dddd-${n}${n}${n}`,
+      status: "active",
+      activation_limit: 3,
+      activation_usage: 2,
+      created_at: "2024-05-24T14:15:07.000000Z",
+      expires_at: null,
+      customer_email: `buyer.${index}.license.customer@example-company.com`,
+      customer_name: `Customer Name ${index} Example`,
+      product_name: "Studio Plugin Professional Edition",
+      variant_name: "Annual Commercial License",
+      store_id: 12345,
+      order_id: 100000 + index,
+      order_item_id: 200000 + index,
+      product_id: 300,
+      variant_id: 400,
+      customer_id: 500000 + index,
+      disabled: false,
+      instances: [
+        {
+          id: `11111111-2222-3333-4444-${n}${n}${n}a`,
+          name: "studio-macbook-pro-16",
+          created_at: "2024-06-02T10:00:00.000000Z",
+        },
+        {
+          id: `11111111-2222-3333-4444-${n}${n}${n}b`,
+          name: "office-windows-desktop-01",
+          created_at: "2024-07-02T10:00:00.000000Z",
+        },
+      ],
+    };
+  });
+  return JSON.stringify({ keys });
+}
