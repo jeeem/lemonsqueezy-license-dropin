@@ -51,6 +51,7 @@ describe("worker app", () => {
     expect(await response.json()).toMatchObject({
       checkoutUrl: "https://buy.stripe.com/00w5kFgmA67nbut0mm1gs00",
       proPriceUsd: 19,
+      selfHost: false,
     });
   });
 
@@ -78,6 +79,14 @@ describe("worker app", () => {
     expect(html).toContain("/import");
     expect(html).toContain("Start a new tenant");
     expect(html).toContain("Restore a tenant");
+    expect(html).toContain("--config apps/worker/wrangler.toml");
+    expect(html).toContain("This export has more than 25 keys. Upgrade this tenant to Pro, then the keys import automatically.");
+    expect(html).not.toContain('$("importStatus").textContent = data.message');
+    expect(html).toContain("This tenant needs Pro before those keys can be imported.");
+    expect(html).toContain('id="proPriceCard"');
+    expect(html).toContain("Self-hosted installs do not use hosted Pro checkout.");
+    expect(html).toContain('id="proPricePill"');
+    expect(html).toContain('id="pageFooter"');
     expect(html).not.toMatch(/id="pricingUpgrade"[^>]*href=/);
     expect(html).not.toMatch(/id="upgradeBtn"[^>]*href=/);
     expect(html).not.toContain('href="https://buy.stripe.com/00w5kFgmA67nbut0mm1gs00"');
@@ -196,6 +205,9 @@ describe("worker app", () => {
     expect(body.plan).toBe("pro");
     expect(body.pendingImport).toBe(false);
     expect(body.keyLimit).toBe(1_000_000);
+
+    const config = await call(store, "/api/config", {}, { ...env, SELF_HOST: "1" });
+    expect(await config.json()).toMatchObject({ selfHost: true });
   });
 
   it("creates a free tenant for imports over 25 keys and keeps them pending", async () => {
@@ -222,6 +234,9 @@ describe("worker app", () => {
     expect(body.pendingKeyCount).toBe(26);
     expect(body.keyCount).toBe(0);
     expect(body.tenantId.startsWith("tn_")).toBe(true);
+    const createdCheckout = `https://buy.stripe.com/test_link?client_reference_id=${body.tenantId}`;
+    expect(body.checkoutUrl).toBe(createdCheckout);
+    expect(body.message).toContain(createdCheckout);
 
     const blocked = await call(store, `/api/tenants/${body.tenantId}/import`, {
       method: "POST",
@@ -232,6 +247,10 @@ describe("worker app", () => {
       body: JSON.stringify({ payload: `key\n${keys}` }),
     });
     expect(blocked.status).toBe(402);
+    const blockedBody = (await blocked.json()) as { error: string; checkoutUrl: string; upgrade: boolean };
+    expect(blockedBody.upgrade).toBe(true);
+    expect(blockedBody.checkoutUrl).toBe(createdCheckout);
+    expect(blockedBody.error).toContain(createdCheckout);
 
     await store.upgradeTenant(body.tenantId, 5000);
     const imported = await call(store, `/api/tenants/${body.tenantId}/import`, {

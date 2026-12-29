@@ -110,19 +110,19 @@ export function renderAppHtml(): string {
       <p class="lede">If your app calls <code>api.lemonsqueezy.com</code>, swap that host for this drop-in and keep <code>POST /v1/licenses/activate</code>, <code>POST /v1/licenses/validate</code>, and <code>POST /v1/licenses/deactivate</code>. Same form fields. Same JSON. No SDK rewrite.</p>
       <div class="pills">
         <div class="pill">Drop-in /v1/licenses/* JSON</div>
-        <div class="pill">Free forever up to 25 keys</div>
-        <div class="pill">Pro $19 one-time, 5,000 keys</div>
+        <div class="pill" id="freeLimitPill">Free forever up to 25 keys</div>
+        <div class="pill" id="proPricePill">Pro $19 one-time, 5,000 keys</div>
         <div class="pill">No monthly fee, no account</div>
       </div>
     </section>
 
     <section class="price-grid">
-      <div class="price">
+      <div class="price" id="freePriceCard">
         <span class="muted">Free forever</span>
         <strong>$0</strong>
         <p class="muted">Import up to 25 keys, get a live hosted endpoint, no account required.</p>
       </div>
-      <div class="price">
+      <div class="price" id="proPriceCard">
         <span class="muted">Pro one-time</span>
         <strong>$19</strong>
         <p class="muted">Up to 5,000 keys. No monthly fee. Checkout creates a tenant first so payment can unlock Pro.</p>
@@ -200,8 +200,8 @@ export function renderAppHtml(): string {
 cd lemonsqueezy-license-dropin
 npm install
 npx wrangler d1 create lemonsqueezy-license-dropin
-npx wrangler d1 migrations apply lemonsqueezy-license-dropin --remote
-npx wrangler deploy</pre>
+npx wrangler d1 migrations apply lemonsqueezy-license-dropin --remote --config apps/worker/wrangler.toml
+npx wrangler deploy --config apps/worker/wrangler.toml</pre>
         </div>
 
         <div class="restore">
@@ -249,7 +249,7 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       </aside>
     </section>
 
-    <p class="footer">Open source under MIT. Free forever up to 25 keys. Pro is $19 one-time for up to 5,000 keys. Hosted at https://license-dropin.apps.grok.bot</p>
+    <p class="footer" id="pageFooter">Open source under MIT. Free forever up to 25 keys. Pro is $19 one-time for up to 5,000 keys. Hosted at https://license-dropin.apps.grok.bot</p>
   </div>
 
   <script>
@@ -267,6 +267,7 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       pendingPayload: null,
       awaitingPayment: false,
       plan: null,
+      selfHost: false,
       checkoutUrl: "https://buy.stripe.com/00w5kFgmA67nbut0mm1gs00",
       lastInstanceId: null,
       pollTimer: null,
@@ -335,15 +336,25 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       $("createBtn").textContent = state.tenantId ? "Import keys into this tenant" : "Create hosted endpoint";
       $("restoreTenantId").value = state.tenantId || "";
       $("restoreAdminToken").value = state.adminToken || "";
-      const isPro = plan === "pro";
+      const isPro = plan === "pro" || state.selfHost;
       $("pricingUpgrade").classList.toggle("hidden", isPro);
       $("upgradeBtn").classList.toggle("hidden", isPro);
-      $("upgradeCopy").textContent = isPro
-        ? "This tenant is on Pro, with up to 5,000 keys."
-        : "Need more than 25 keys? Pro is $19 one-time, up to 5,000 keys, with no monthly fee. Checkout always includes your tenant ID.";
-      $("pricingNote").textContent = isPro ? "This tenant is already on Pro." : "";
+      $("proPriceCard").classList.toggle("hidden", state.selfHost);
+      $("upgradeCopy").textContent = state.selfHost
+        ? "This self-hosted server does not use the hosted Pro checkout."
+        : isPro
+          ? "This tenant is on Pro, with up to 5,000 keys."
+          : "Need more than 25 keys? Pro is $19 one-time, up to 5,000 keys, with no monthly fee. Checkout always includes your tenant ID.";
+      $("pricingNote").textContent = state.selfHost
+        ? "Self-hosted installs do not use hosted Pro checkout."
+        : isPro
+          ? "This tenant is already on Pro."
+          : "";
       $("pricingNote").className = isPro ? "ok" : "muted";
-      if (isPro && !state.pendingPayload) {
+      if (state.selfHost && !state.pendingPayload) {
+        $("importStatus").textContent = "Self-hosted installs can import keys without the hosted Free and Pro limits.";
+        $("importStatus").className = "ok";
+      } else if (isPro && !state.pendingPayload) {
         $("importStatus").textContent = "Pro is active. You can import up to 5,000 keys into this tenant.";
         $("importStatus").className = "ok";
       }
@@ -359,7 +370,19 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       const res = await fetch("/api/config");
       const data = await res.json();
       state.checkoutUrl = data.checkoutUrl || state.checkoutUrl;
+      state.selfHost = Boolean(data.selfHost);
       $("demoValidateUrl").textContent = location.origin + DEMO_BASE + "/v1/licenses/validate";
+      if (state.selfHost) {
+        $("pricingUpgrade").classList.add("hidden");
+        $("upgradeBtn").classList.add("hidden");
+        $("proPriceCard").classList.add("hidden");
+        $("freePriceCard").classList.add("hidden");
+        $("freeLimitPill").classList.add("hidden");
+        $("proPricePill").classList.add("hidden");
+        $("pageFooter").textContent = "Open source under MIT. Self-hosted installs do not use hosted Free and Pro limits.";
+        $("pricingNote").textContent = "Self-hosted installs do not use hosted Pro checkout.";
+        $("importStatus").textContent = "Self-hosted installs can import keys without the hosted Free and Pro limits.";
+      }
     }
 
     async function sandboxCall(action) {
@@ -444,6 +467,10 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
       if (!status || status.plan !== "pro" || !state.pendingPayload) return status;
       const { res, data } = await importIntoTenant(state.pendingPayload);
       if (!res.ok) {
+        if (data.upgrade || data.code === "KEY_LIMIT") {
+          showError("This tenant needs Pro before those keys can be imported.");
+          return status;
+        }
         showError(data.error || "Could not import the pending keys.");
         return status;
       }
@@ -480,6 +507,11 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
     }
 
     async function startCheckout(button) {
+      if (state.selfHost) {
+        $("pricingNote").textContent = "Self-hosted installs do not use hosted Pro checkout.";
+        $("upgradeNote").textContent = "Self-hosted installs do not use hosted Pro checkout.";
+        return;
+      }
       if (state.plan === "pro") {
         $("pricingNote").textContent = "This tenant is already on Pro.";
         $("upgradeNote").textContent = "This tenant is already on Pro.";
@@ -524,9 +556,9 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
             state.pendingPayload = payload;
             persist();
             setStep(3);
-            $("upgradeNote").textContent = data.error || "This import needs Pro. Pay with this tenant, then the pending keys import automatically.";
+            $("upgradeNote").textContent = "This import needs Pro. Pay with this tenant, then the pending keys import automatically.";
             $("upgradeNote").className = "muted";
-            showError(data.error || "This tenant needs Pro before those keys can be imported.");
+            showError("This tenant needs Pro before those keys can be imported.");
             return;
           }
           showError(data.error || "Import failed.");
@@ -546,7 +578,7 @@ npx lemonsqueezy-license-dropin import --file backup.json</pre>
         state.pendingPayload = payload;
         persist();
         setStep(3);
-        $("importStatus").textContent = data.message || "This export has more than 25 keys. Upgrade this tenant to Pro, then the keys import automatically.";
+        $("importStatus").textContent = "This export has more than 25 keys. Upgrade this tenant to Pro, then the keys import automatically.";
         $("importStatus").className = "muted";
         $("upgradeNote").textContent = "Tenant " + data.tenantId + " is ready. Checkout will include this tenant ID. After payment, the pending keys import automatically.";
         $("upgradeNote").className = "muted";

@@ -126,7 +126,7 @@ npm install
 npx wrangler d1 create lemonsqueezy-license-dropin
 ```
 
-Put the returned database id into `apps/worker/wrangler.toml`, then:
+Put the returned database id into `apps/worker/wrangler.toml`. That file already sets `SELF_HOST=1`, so a Cloudflare self-host deploy does not use the hosted Free and Pro limits. Then:
 
 ```bash
 npx wrangler d1 migrations apply lemonsqueezy-license-dropin --remote --config apps/worker/wrangler.toml
@@ -138,7 +138,7 @@ Optional Worker vars and secrets:
 | Name | Purpose |
 | --- | --- |
 | `SINGLE_TENANT_ID` | Enables root `/v1/licenses/*` routes for one self-hosted tenant |
-| `SELF_HOST` | Set to `1` to lift the hosted Free and Pro key limits on a self-hosted install |
+| `SELF_HOST` | Set to `1` to lift the hosted Free and Pro key limits. Cloudflare self-host already sets this in `apps/worker/wrangler.toml` |
 | `CHECKOUT_URL` | Optional override for the Pro checkout URL. Defaults to `https://buy.stripe.com/00w5kFgmA67nbut0mm1gs00` |
 | `PUBLIC_BASE_URL` | Public origin used in API responses |
 | `STRIPE_WEBHOOK_SECRET` | Stripe endpoint secret (`whsec_...`) |
@@ -160,10 +160,10 @@ npx wrangler d1 execute lemonsqueezy-license-dropin --remote --file seed.sql --c
 cd apps/worker
 npm install
 npm run build
-PORT=8787 npm start
+SELF_HOST=1 DATABASE_URL=postgres://USER:PASSWORD@HOST:5432/DB PORT=8787 npm start
 ```
 
-The server uses Postgres when `DATABASE_URL` is set, and PGlite otherwise. Root `/v1/licenses/*` routes default to the seeded `demo` tenant. Set `SELF_HOST=1` if this Node server should ignore the hosted Free and Pro key limits.
+The server uses Postgres when `DATABASE_URL` is set, and PGlite otherwise. `DATABASE_URL` is needed for persistence. Without it, a production Node process keeps data only in memory. Root `/v1/licenses/*` routes default to the seeded `demo` tenant. `SELF_HOST=1` makes this Node server ignore the hosted Free and Pro key limits. The hosted app at https://license-dropin.apps.grok.bot leaves `SELF_HOST` unset and keeps those limits.
 
 ## Local development
 

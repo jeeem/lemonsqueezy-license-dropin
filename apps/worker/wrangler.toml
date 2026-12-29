@@ -9,5 +9,6 @@ database_id = "replace-with-your-d1-database-id"
 migrations_dir = "migrations"
 
 [vars]
+SELF_HOST = "1"
 CHECKOUT_URL = "https://buy.stripe.com/00w5kFgmA67nbut0mm1gs00"
 PUBLIC_BASE_URL = ""

@@ -45,6 +45,7 @@ export async function handleRequest(request: Request, env: WorkerEnv, store: Lic
         freeKeyLimit: FREE_KEY_LIMIT,
         proKeyLimit: PRO_KEY_LIMIT,
         proPriceUsd: 19,
+        selfHost: isSelfHost(env),
       });
     }
     if (request.method === "GET" && path === "/health") {
@@ -134,6 +135,7 @@ async function createTenant(request: Request, env: WorkerEnv, store: LicenseStor
   }
 
   const origin = requestOrigin(request, env.PUBLIC_BASE_URL);
+  const checkoutUrl = overLimit ? tenantCheckoutUrl(env, tenantId) : undefined;
   return json({
     tenantId,
     adminToken,
@@ -146,8 +148,9 @@ async function createTenant(request: Request, env: WorkerEnv, store: LicenseStor
     pendingImport: overLimit,
     pendingKeyCount: overLimit ? parsed.keys.length : 0,
     code: overLimit ? "FREE_KEY_LIMIT" : undefined,
+    checkoutUrl,
     message: overLimit
-      ? `Free tenants can import up to ${FREE_KEY_LIMIT} keys. Upgrade to Pro for ${PRO_KEY_LIMIT} keys.`
+      ? `Free tenants can import up to ${FREE_KEY_LIMIT} keys. Upgrade to Pro for ${PRO_KEY_LIMIT} keys. ${checkoutUrl}`
       : undefined,
   });
 }
@@ -173,14 +176,16 @@ async function importKeys(
     });
   } catch (error) {
     if (error instanceof Error && error.message === "KEY_LIMIT") {
+      const checkoutUrl = tenant.plan === "free" ? tenantCheckoutUrl(env, tenantId) : undefined;
       return json(
         {
           error:
             tenant.plan === "free"
-              ? `Free tenants can import up to ${FREE_KEY_LIMIT} keys. Upgrade to Pro for ${PRO_KEY_LIMIT} keys.`
+              ? `Free tenants can import up to ${FREE_KEY_LIMIT} keys. Upgrade to Pro for ${PRO_KEY_LIMIT} keys. ${checkoutUrl}`
               : `This tenant can import up to ${tenant.keyLimit} keys.`,
           code: "KEY_LIMIT",
           upgrade: tenant.plan === "free",
+          checkoutUrl,
         },
         402,
       );
@@ -361,6 +366,12 @@ async function ensureTenant(store: LicenseStore, tenantId: string, keyLimit = PR
 function isSelfHost(env: WorkerEnv): boolean {
   const value = env.SELF_HOST?.trim().toLowerCase();
   return value === "1" || value === "true" || value === "yes";
+}
+
+function tenantCheckoutUrl(env: WorkerEnv, tenantId: string): string {
+  const url = new URL(resolveCheckoutUrl(env.CHECKOUT_URL));
+  url.searchParams.set("client_reference_id", tenantId);
+  return url.toString();
 }
 
 function parseCreateBody(raw: string, contentType: string | null): { keys: NormalizedLicenseKey[] } {
